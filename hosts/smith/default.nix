@@ -439,6 +439,10 @@
     "d /run/httpd 0700 wwwrun wwwrun -"
   ];
 
+  # The default soft limit of 1024 is hit as soon as traffic picks up, and
+  # requests then fail with "(24)Too many open files".
+  systemd.services.httpd.serviceConfig.LimitNOFILE = 65536;
+
   services.httpd = {
     enable = true;
     maxClients = 4; # maximum number of workers
