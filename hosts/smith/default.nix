@@ -433,6 +433,9 @@
     enablePHP = true;
     phpPackage = phps.php74;
     phpOptions = {
+      # PHP 7.4's PCRE glue segfaults against modern pcre2 JIT; the
+      # interpreter fallback is the standard mitigation for EOL PHP.
+      "pcre.jit" = "0";
       # Doku relies on filesystem lookup a lot, this cache is handy.
       realpath_cache_size = "40M";
       # There's also a limit in CloudFlare, up to 100MB on free plan.
