@@ -431,7 +431,6 @@
     # (php-src#8789/#24130). One process per request avoids that, and also
     # keeps a leaking PHP worker from taking down its neighbours.
     mpm = "prefork";
-    maxClients = 4; # maximum number of workers
 
     # we configure our own logging below
     logFormat = "none";
@@ -461,6 +460,18 @@
       "dav_fs"
     ];
     extraConfig = ''
+      # The worker cap must be set here, not via services.httpd.maxClients:
+      # the module emits that directive near the top of httpd.conf, before
+      # mod_mpm_prefork is loaded, and Apache silently drops <IfModule>
+      # sections for modules not yet loaded. Without it prefork defaults to
+      # 256 workers, which swaps this box to death on any traffic surge.
+      <IfModule prefork.c>
+        MaxRequestWorkers 4
+        StartServers      2
+        MinSpareServers   2
+        MaxSpareServers   4
+      </IfModule>
+
       # PHP workers grow large over time, recycle them periodically.
       # Safe under prefork: the child exits itself after N connections,
       # no self-signalling involved (that is what crashes ZTS PHP under
