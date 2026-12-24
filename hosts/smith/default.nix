@@ -424,6 +424,13 @@
 
   services.httpd = {
     enable = true;
+    # Embedded PHP is ZTS, so the module would otherwise pick the event MPM.
+    # Under a threaded MPM, Zend installs its own signal handler in every
+    # thread and hijacks the SIGHUP/SIGTERM the MPM uses to signal itself,
+    # which crashes the worker with SIGSEGV outside any PHP request
+    # (php-src#8789/#24130). One process per request avoids that, and also
+    # keeps a leaking PHP worker from taking down its neighbours.
+    mpm = "prefork";
     maxClients = 4; # maximum number of workers
 
     # we configure our own logging below
@@ -433,9 +440,6 @@
     enablePHP = true;
     phpPackage = phps.php74;
     phpOptions = {
-      # PHP 7.4's PCRE glue segfaults against modern pcre2 JIT; the
-      # interpreter fallback is the standard mitigation for EOL PHP.
-      "pcre.jit" = "0";
       # Doku relies on filesystem lookup a lot, this cache is handy.
       realpath_cache_size = "40M";
       # There's also a limit in CloudFlare, up to 100MB on free plan.
@@ -457,18 +461,11 @@
       "dav_fs"
     ];
     extraConfig = ''
-      # maxClients above only applies to prefork. We run embedded PHP, which is
-      # ZTS, so the event MPM is used, and it would otherwise run its default
-      # 25 threads per child: that many concurrent PHP requests blow past our
-      # RAM and the box drowns in swap. Cap total concurrency here instead.
-      <IfModule mpm_event_module>
-        ServerLimit 2
-        ThreadLimit 2
-        ThreadsPerChild 2
-        MaxRequestWorkers 4
-        # PHP workers grow large over time, recycle them periodically.
-        MaxConnectionsPerChild 500
-      </IfModule>
+      # PHP workers grow large over time, recycle them periodically.
+      # Safe under prefork: the child exits itself after N connections,
+      # no self-signalling involved (that is what crashes ZTS PHP under
+      # a threaded MPM).
+      MaxConnectionsPerChild 500
 
       # cloudflared tunnel de-ip
       RemoteIPHeader CF-Connecting-IP
