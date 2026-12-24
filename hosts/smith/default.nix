@@ -475,6 +475,19 @@
       "dav_fs"
     ];
     extraConfig = ''
+      # maxClients above only applies to prefork. We run embedded PHP, which is
+      # ZTS, so the event MPM is used, and it would otherwise run its default
+      # 25 threads per child: that many concurrent PHP requests blow past our
+      # RAM and the box drowns in swap. Cap total concurrency here instead.
+      <IfModule mpm_event_module>
+        ServerLimit 2
+        ThreadLimit 2
+        ThreadsPerChild 2
+        MaxRequestWorkers 4
+        # PHP workers grow large over time, recycle them periodically.
+        MaxConnectionsPerChild 500
+      </IfModule>
+
       # cloudflared tunnel de-ip
       RemoteIPHeader CF-Connecting-IP
       RemoteIPInternalProxy 127.0.0.1 ::1
