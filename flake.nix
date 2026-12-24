@@ -23,6 +23,7 @@
     };
 
     impermanence.url = "github:nix-community/impermanence";
+    comicsbot.url = "github:dotdoom/comicsbot";
     git-hooks = {
       url = "github:cachix/git-hooks.nix";
       inputs.nixpkgs.follows = "nixpkgs";
@@ -59,6 +60,9 @@
         };
 
         modules = [
+          (_: {
+            nixpkgs.overlays = [ inputs.comicsbot.overlays.default ];
+          })
           inputs.fw_nix.nixosModules.identities
           inputs.fw_nix.nixosModules.sshd
           inputs.fw_nix.nixosModules.systemd

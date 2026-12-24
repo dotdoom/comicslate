@@ -185,23 +185,26 @@
   };
 
   nixpkgs.config.allowUnfree = true; # for google-chrome
+
+  # Partial-encrypted JSON: every value is encrypted, keys stay visible in
+  # git. key = "" writes the whole decrypted document out as the secret file.
+  sops.secrets.comicsbot-config = {
+    sopsFile = secrets/comicsbot-config.json;
+    format = "json";
+    key = "";
+    owner = "wwwrun";
+    mode = "0400";
+  };
+
   systemd.services.comicsbot = {
     description = "comics renderer";
     after = [ "network-online.target" ];
     wants = [ "network-online.target" ];
     wantedBy = [ "multi-user.target" ];
 
-    path = with pkgs; [
-      nodejs_24
-      git
-      bash
-      coreutils
-    ];
-
     serviceConfig = {
       User = "wwwrun";
       # Group = "wwwrun";
-      WorkingDirectory = "/var/www/.htsecure/comicsbot";
 
       # Restart automatically if it crashes
       Restart = "always";
@@ -210,40 +213,14 @@
       # Basic hardening (Optional but recommended)
       ProtectSystem = "full";
       PrivateTmp = true;
+
+      ExecStart = "${lib.getExe pkgs.comicsbot}";
     };
 
     environment = {
       CHROME_EXECUTABLE_PATH = lib.getExe pkgs.google-chrome;
+      COMICSBOT_CONFIG = config.sops.secrets.comicsbot-config.path;
     };
-
-    preStart = ''
-      if [ ! -d .git ]; then
-        echo "Initializing git..."
-        git init
-        git remote add origin https://github.com/dotdoom/comicsbot || true
-      fi
-
-      echo "Updating sources..."
-      git fetch origin
-      git pull --rebase origin master || echo "Git pull failed, attempting to continue..."
-
-      if [ ! -f config/config.json ]; then
-        echo "Config not found, creating from example..."
-        mkdir -p config
-        if [ -f config/config.example.json ]; then
-          cp config/config.example.json config/config.json
-        fi
-      fi
-
-      echo "Installing dependencies..."
-      # We set the cache to a local folder to avoid permission issues
-      export npm_config_cache="$PWD/.npm"
-      npm ci --loglevel info --no-audit --no-save
-    '';
-
-    script = ''
-      npm start
-    '';
   };
 
   services.cloudflared = {
@@ -437,6 +414,8 @@
 
   systemd.tmpfiles.rules = [
     "d /run/httpd 0700 wwwrun wwwrun -"
+    # comicsbot seeds its web-editable render.js here on first start.
+    "d /var/www/.htsecure/comicsbot 0755 wwwrun wwwrun -"
   ];
 
   # The default soft limit of 1024 is hit as soon as traffic picks up, and
