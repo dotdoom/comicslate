@@ -439,6 +439,12 @@
     enablePHP = true;
     phpPackage = phps.php74;
     phpOptions = {
+      # The php74 build from nix-phps ships opcache.so and loads it, so
+      # bytecode caching is on with stock settings; make them explicit.
+      "opcache.enable" = "1";
+      "opcache.memory_consumption" = "128";
+      "opcache.interned_strings_buffer" = "8";
+      "opcache.max_accelerated_files" = "20000";
       # Doku relies on filesystem lookup a lot, this cache is handy.
       realpath_cache_size = "40M";
       # There's also a limit in CloudFlare, up to 100MB on free plan.
@@ -466,11 +472,17 @@
       # sections for modules not yet loaded. Without it prefork defaults to
       # 256 workers, which swaps this box to death on any traffic surge.
       <IfModule prefork.c>
-        MaxRequestWorkers 4
-        StartServers      2
-        MinSpareServers   2
-        MaxSpareServers   4
+        MaxRequestWorkers 8
+        StartServers      4
+        MinSpareServers   4
+        MaxSpareServers   8
       </IfModule>
+
+      # cloudflared multiplexes all visitor traffic over a handful of
+      # local connections, but idle keep-alives still occupy a prefork
+      # worker until the timeout; a long timeout starves real requests.
+      KeepAliveTimeout 2
+      MaxKeepAliveRequests 50
 
       # PHP workers grow large over time, recycle them periodically.
       # Safe under prefork: the child exits itself after N connections,
