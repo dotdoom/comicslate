@@ -472,17 +472,22 @@
       # sections for modules not yet loaded. Without it prefork defaults to
       # 256 workers, which swaps this box to death on any traffic surge.
       <IfModule prefork.c>
-        MaxRequestWorkers 8
-        StartServers      4
-        MinSpareServers   4
-        MaxSpareServers   8
+        MaxRequestWorkers 4
+        StartServers      2
+        MinSpareServers   2
+        MaxSpareServers   4
       </IfModule>
 
-      # cloudflared multiplexes all visitor traffic over a handful of
-      # local connections, but idle keep-alives still occupy a prefork
-      # worker until the timeout; a long timeout starves real requests.
-      KeepAliveTimeout 2
-      MaxKeepAliveRequests 50
+      # Prefork pins one worker to each open connection, and cloudflared
+      # keeps its origin connection pool warm: every idle pooled
+      # connection occupies a worker until the keepalive timeout expires.
+      # On this box that means visitors alone exceed any safe worker cap,
+      # and keepalive buys nothing the tunnel's own stream multiplexing
+      # doesn't already provide; the loopback handshake is the cheaper
+      # price. The backlog is the only queue left, so overload shows up
+      # as visible connection drops instead of silent starvation.
+      KeepAlive Off
+      ListenBacklog 1024
 
       # PHP workers grow large over time, recycle them periodically.
       # Safe under prefork: the child exits itself after N connections,
