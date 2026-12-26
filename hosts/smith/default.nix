@@ -444,10 +444,7 @@ in
 
   system.autoUpgrade = {
     # systemctl start nixos-upgrade
-    # Disabled for the wiki migration cutover: the job reboots the box
-    # and must not fire between the switch and verification. Re-enable
-    # after the post-cutover soak.
-    enable = false;
+    enable = true;
     flake = "github:dotdoom/comicslate#${config.networking.hostName}";
 
     dates = "06:30";
