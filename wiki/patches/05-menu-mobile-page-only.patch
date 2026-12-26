@@ -1,0 +1,43 @@
+--- a/inc/Menu/MobileMenu.php	2026-12-25 02:00:33.933479249 +0000
++++ b/inc/Menu/MobileMenu.php	2026-12-25 01:57:32.405805502 +0000
+@@ -21,13 +21,9 @@
+     public function getGroupedItems()
+     {
+         $pagemenu = new PageMenu(AbstractItem::CTX_MOBILE);
+-        $sitemenu = new SiteMenu(AbstractItem::CTX_MOBILE);
+-        $usermenu = new UserMenu(AbstractItem::CTX_MOBILE);
+ 
+         return [
+-            'page' => $pagemenu->getItems(),
+-            'site' => $sitemenu->getItems(),
+-            'user' => $usermenu->getItems()
++            'page' => $pagemenu->getItems()
+         ];
+     }
+ 
+@@ -73,20 +69,15 @@
+         $html .= '<option value="">' . $empty . '</option>';
+ 
+         foreach ($this->getGroupedItems() as $tools => $items) {
+-            if ($items !== []) {
+-                $html .= '<optgroup label="' . $lang[$tools . '_tools'] . '">';
+-                foreach ($items as $item) {
+-                    $params = $item->getParams();
+-                    $html .= '<option value="' . $params['do'] . '">';
+-                    $html .= hsc($item->getLabel());
+-                    $html .= '</option>';
+-                }
+-                $html .= '</optgroup>';
++            foreach ($items as $item) {
++                $params = $item->getParams();
++                $html .= '<option value="' . $params['do'] . '">';
++                $html .= hsc($item->getLabel());
++                $html .= '</option>';
+             }
+         }
+ 
+         $html .= '</select>';
+-        $html .= '<button type="submit">' . $button . '</button>';
+         $html .= '</div>';
+         $html .= '</form>';
+ 

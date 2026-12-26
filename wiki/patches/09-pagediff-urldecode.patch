@@ -1,0 +1,11 @@
+--- a/inc/Ui/PageDiff.php	2026-12-25 01:34:40.639959086 +0000
++++ b/inc/Ui/PageDiff.php	2026-12-25 01:35:35.073830061 +0000
+@@ -521,7 +521,7 @@
+         }
+         $attr = [
+             'class' => $linktype,
+-            'href' => wl($this->id, $urlparam, true, '&'),
++            'href' => urldecode(wl($this->id, $urlparam, true, '&')),
+             'title' => $lang[$linktype]
+         ];
+         return '<a ' . buildAttributes($attr) . '><span>' . $lang[$linktype] . '</span></a>';

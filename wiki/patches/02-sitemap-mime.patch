@@ -1,0 +1,19 @@
+--- a/inc/Action/Sitemap.php	2026-12-25 01:34:40.635495294 +0000
++++ b/inc/Action/Sitemap.php	2026-12-25 01:59:49.648404641 +0000
+@@ -36,12 +36,11 @@
+             throw new FatalException('Sitemap generation is disabled', 404);
+         }
+ 
++        // сайт всегда отдаёт sitemap несжатым XML, хранилище ревизий в расчёт не берём
++        $conf['compression'] = 0;
++
+         $sitemap = Mapper::getFilePath();
+-        if (Mapper::sitemapIsCompressed()) {
+-            $mime = 'application/x-gzip';
+-        } else {
+-            $mime = 'application/xml; charset=utf-8';
+-        }
++        $mime = 'application/xml; charset=utf-8';
+ 
+         // Check if sitemap file exists, otherwise create it
+         if (!is_readable($sitemap)) {

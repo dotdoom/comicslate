@@ -1,0 +1,40 @@
+--- a/inc/template.php	2026-12-25 01:34:40.636216642 +0000
++++ b/inc/template.php	2026-12-25 01:59:16.283962547 +0000
+@@ -330,27 +330,16 @@
+         }
+     }
+ 
+-    // setup robot tags appropriate for different modes
++    // сайт целиком открыт индексаторам (вставка 2021/04/07)
++    $head['meta'][] = ['name' => 'robots', 'content' => 'index,follow'];
+     if (($ACT == 'show' || $ACT == 'export_xhtml') && !$REV) {
+         if ($INFO['exists']) {
+-            //delay indexing:
+-            if ((time() - $INFO['lastmod']) >= $conf['indexdelay'] && !isHiddenPage($ID)) {
+-                $head['meta'][] = ['name' => 'robots', 'content' => 'index,follow'];
+-            } else {
+-                $head['meta'][] = ['name' => 'robots', 'content' => 'noindex,nofollow'];
+-            }
+             $canonicalUrl = wl($ID, '', true, '&');
+             if ($ID == $conf['start']) {
+                 $canonicalUrl = DOKU_URL;
+             }
+             $head['link'][] = ['rel' => 'canonical', 'href' => $canonicalUrl];
+-        } else {
+-            $head['meta'][] = ['name' => 'robots', 'content' => 'noindex,follow'];
+         }
+-    } elseif (defined('DOKU_MEDIADETAIL')) {
+-        $head['meta'][] = ['name' => 'robots', 'content' => 'index,follow'];
+-    } else {
+-        $head['meta'][] = ['name' => 'robots', 'content' => 'noindex,nofollow'];
+     }
+ 
+     // set metadata
+@@ -1717,6 +1706,7 @@
+     foreach ($search as $img) {
+         if (str_starts_with($img, ':')) {
+             $file = mediaFN($img);
++            $file = preg_replace('/\/media\/..\//i', '/media/', $file); // дописал исправление для логов 2020.04.03
+             $ismedia = true;
+         } else {
+             $file = tpl_incdir() . $img;

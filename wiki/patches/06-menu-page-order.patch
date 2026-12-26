@@ -1,0 +1,22 @@
+--- a/inc/Menu/PageMenu.php	2026-12-25 01:34:40.641265717 +0000
++++ b/inc/Menu/PageMenu.php	2026-12-25 01:59:16.285088997 +0000
+@@ -11,5 +11,18 @@
+ {
+     protected $view = 'page';
+ 
+-    protected $types = ['Edit', 'Revert', 'Revisions', 'Backlink', 'Subscribe', 'Top'];
++    protected $types = [
++        'Admin',
++        'Register',
++        'Subscribe',
++        'Profile',
++        'Login',
++        'Index',
++        'Recent',
++        'Media',
++        'Revert',
++        'Revisions',
++        'Backlink',
++        'Edit',
++    ];
+ }

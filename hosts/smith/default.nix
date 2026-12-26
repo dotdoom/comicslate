@@ -8,8 +8,34 @@
   phps,
   ...
 }:
+let
+  # The site definition is shared verbatim with the test VM; all wiki
+  # settings are state on the volume now (Config Manager owns them).
+  comicslate-wiki-site = import ../../modules/comicslate-wiki-site.nix {
+    domain = "comicslate.org";
+    phpPackage = phps.php83.withExtensions ({ all, enabled }: enabled ++ [ all.opcache ]);
+    stateDir = "/var/www/comicslate.org/data";
+    siteRoot = "/var/www/comicslate.org";
+    stateMount = "var-www.mount";
+    # comicsbot renders through http://127.0.0.1/ sending Host: render
+    # (a fake hostname dodges Chrome's hardcoded HSTS entry for
+    # comicslate.org); the old Apache had the same alias.
+    serverAliases = [ "render" ];
+    extraPhpOptions = {
+      # sendmail command line working with nullmailer
+      sendmail_path = "${config.security.wrapperDir}/sendmail -t -i";
+      # The old Apache-embedded PHP ran with opcache enabled; the
+      # extension itself comes from phpPackage above.
+      "opcache.enable" = "1";
+      "opcache.memory_consumption" = "128";
+      "opcache.interned_strings_buffer" = "8";
+      "opcache.max_accelerated_files" = "20000";
+    };
+  };
+in
 {
   imports = [
+    comicslate-wiki-site
     (modulesPath + "/profiles/qemu-guest.nix")
   ];
 
@@ -176,11 +202,22 @@
   };
 
   fileSystems."/var/www" = {
-    device = "/dev/disk/by-id/scsi-0HC_Volume_103973620";
+    device = "/dev/disk/by-id/scsi-0HC_Volume_108002512";
     fsType = "ext4";
     options = [
       "nofail"
       "noatime"
+    ];
+  };
+
+  # The pre-migration volume stays mounted read-only until it has been
+  # inspected and destroyed; remove this entry afterwards.
+  fileSystems."/var/www-old" = {
+    device = "/dev/disk/by-id/scsi-0HC_Volume_103973620";
+    fsType = "ext4";
+    options = [
+      "ro"
+      "nofail"
     ];
   };
 
@@ -205,6 +242,13 @@
     serviceConfig = {
       User = "wwwrun";
       # Group = "wwwrun";
+
+      # The wiki owns data/media (dokuwiki:nginx, 2770 setgid); render
+      # output lands there through the setgid group. A permissive umask
+      # keeps those files group-writable so the wiki and future runs
+      # can still overwrite them, like when Apache and comicsbot shared
+      # one user.
+      Umask = "0007";
 
       # Restart automatically if it crashes
       Restart = "always";
@@ -238,7 +282,6 @@
           # $ cloudflared tunnel route dns comicslate web2.comicslate.org
           "comicslate.org" = "http://localhost:80";
           "admin.comicslate.org" = "http://localhost:80";
-          "test.comicslate.org" = "http://localhost:80";
           "app.comicslate.org" = "http://localhost:80";
           "osp.dget.cc" = "http://localhost:80";
 
@@ -376,7 +419,7 @@
   sops.secrets.webdav-password = {
     sopsFile = secrets/webdav-password.bin;
     format = "binary";
-    owner = "wwwrun";
+    owner = "nginx";
   };
 
   services.logrotate.settings = {
@@ -392,7 +435,7 @@
       sharedscripts = true;
 
       postrotate = ''
-        ${pkgs.systemd}/bin/systemctl reload httpd.service
+        ${pkgs.systemd}/bin/systemctl kill --kill-whom=main --signal=USR1 nginx.service || true
       '';
     };
   };
@@ -401,7 +444,10 @@
 
   system.autoUpgrade = {
     # systemctl start nixos-upgrade
-    enable = true;
+    # Disabled for the wiki migration cutover: the job reboots the box
+    # and must not fire between the switch and verification. Re-enable
+    # after the post-cutover soak.
+    enable = false;
     flake = "github:dotdoom/comicslate#${config.networking.hostName}";
 
     dates = "06:30";
@@ -413,205 +459,46 @@
   };
 
   systemd.tmpfiles.rules = [
-    "d /run/httpd 0700 wwwrun wwwrun -"
     # comicsbot seeds its web-editable render.js here on first start.
     "d /var/www/.htsecure/comicsbot 0755 wwwrun wwwrun -"
   ];
 
   # The default soft limit of 1024 is hit as soon as traffic picks up, and
   # requests then fail with "(24)Too many open files".
-  systemd.services.httpd.serviceConfig.LimitNOFILE = 65536;
+  # (nginx and the wiki pool LimitNOFILE are set by the site module.)
+  services.nginx.additionalModules = [ pkgs.nginxModules.dav ];
 
-  services.httpd = {
-    enable = true;
-    # Embedded PHP is ZTS, so the module would otherwise pick the event MPM.
-    # Under a threaded MPM, Zend installs its own signal handler in every
-    # thread and hijacks the SIGHUP/SIGTERM the MPM uses to signal itself,
-    # which crashes the worker with SIGSEGV outside any PHP request
-    # (php-src#8789/#24130). One process per request avoids that, and also
-    # keeps a leaking PHP worker from taking down its neighbours.
-    mpm = "prefork";
+  # dav-ext wants its lock zone declared once in http context.
+  services.nginx.commonHttpConfig = "dav_ext_lock_zone zone=davlock:10m;";
 
-    # we configure our own logging below
-    logFormat = "none";
-    logPerVirtualHost = false;
-
-    enablePHP = true;
-    phpPackage = phps.php74;
-    phpOptions = {
-      # The php74 build from nix-phps ships opcache.so and loads it, so
-      # bytecode caching is on with stock settings; make them explicit.
-      "opcache.enable" = "1";
-      "opcache.memory_consumption" = "128";
-      "opcache.interned_strings_buffer" = "8";
-      "opcache.max_accelerated_files" = "20000";
-      # Doku relies on filesystem lookup a lot, this cache is handy.
-      realpath_cache_size = "40M";
-      # There's also a limit in CloudFlare, up to 100MB on free plan.
-      upload_max_filesize = "15M";
-      post_max_size = "15M";
-      # Some processes can grow really large.
-      memory_limit = "1G";
-      # sendmail command line working with nullmailer
-      sendmail_path = "${config.security.wrapperDir}/sendmail -t -i";
-    };
-    extraModules = [
-      # For "AddOutputFilterByType DEFLATE":
-      "filter"
-      "deflate"
-      # cloudflared tunnel de-ip
-      "remoteip"
-      # WebDav access
-      "dav"
-      "dav_fs"
-    ];
+  # WebDAV over the whole volume, as the old Apache vhost served it.
+  # Writes land with the nginx worker's primary group; the cutover
+  # re-groups the tree so both wwwrun's jobs and the wiki share it.
+  services.nginx.virtualHosts."admin.comicslate.org" = {
+    root = "/var/www";
+    basicAuthFile = config.sops.secrets.webdav-password.path;
     extraConfig = ''
-      # The worker cap must be set here, not via services.httpd.maxClients:
-      # the module emits that directive near the top of httpd.conf, before
-      # mod_mpm_prefork is loaded, and Apache silently drops <IfModule>
-      # sections for modules not yet loaded. Without it prefork defaults to
-      # 256 workers, which swaps this box to death on any traffic surge.
-      <IfModule prefork.c>
-        MaxRequestWorkers 4
-        StartServers      2
-        MinSpareServers   2
-        MaxSpareServers   4
-      </IfModule>
-
-      # Prefork pins one worker to each open connection, and cloudflared
-      # keeps its origin connection pool warm: every idle pooled
-      # connection occupies a worker until the keepalive timeout expires.
-      # On this box that means visitors alone exceed any safe worker cap,
-      # and keepalive buys nothing the tunnel's own stream multiplexing
-      # doesn't already provide; the loopback handshake is the cheaper
-      # price. The backlog is the only queue left, so overload shows up
-      # as visible connection drops instead of silent starvation.
-      KeepAlive Off
-      ListenBacklog 1024
-
-      # PHP workers grow large over time, recycle them periodically.
-      # Safe under prefork: the child exits itself after N connections,
-      # no self-signalling involved (that is what crashes ZTS PHP under
-      # a threaded MPM).
-      MaxConnectionsPerChild 500
-
-      # cloudflared tunnel de-ip
-      RemoteIPHeader CF-Connecting-IP
-      RemoteIPInternalProxy 127.0.0.1 ::1
-
-      DAVLockDB /run/httpd/davlockdb
+      dav_methods PUT DELETE MKCOL COPY MOVE;
+      dav_ext_methods PROPFIND OPTIONS LOCK UNLOCK;
+      dav_ext_lock zone=davlock;
+      create_full_put_path on;
+      dav_access user:rw group:rw all:r;
+      autoindex on;
     '';
-    virtualHosts =
-      let
-        log = host: ''
-          ErrorLog /var/www/.htsecure/log/${host}.error.log
-          # Stop logging "AH01630: client denied by server configuration".
-          LogLevel warn authz_core:crit
-          # Add "rewrite:trace3" to the line above for RewriteEngine debug.
-          CustomLog /var/www/.htsecure/log/${host}.access.log combined
+  };
 
-          CustomLog /var/www/.htsecure/log/${host}.full.log \
-            "[%{%F %T}t.%{usec_frac}t %{%z}t]\n\
-            Client: %a (%{CF-IPCountry}i)\n\
-            Request: %{X-Forwarded-Proto}i://%{Host}i %r\n\
-            User-Agent: %{User-Agent}i\n\
-            Referer: %{Referer}i\n\
-            Server: [%A:%{local}p] %v: %R:%f\n\
-            Response: HTTP %s %301,302{Location}o, %B bytes of %{Content-Type}o (%{Content-Encoding}o) in %D usec"
-        '';
+  services.nginx.virtualHosts."app.comicslate.org" = {
+    locations."/" = {
+      proxyPass = "http://127.0.0.1:8081";
+      recommendedProxySettings = true;
+    };
+  };
 
-        safety = ''
-          # https://googlechrome.github.io/samples/csp-upgrade-insecure-requests/
-          # If there are insecure (http://) links on the page, they will automatically
-          # be replaced with https, without showing the "mixed content" warning.
-          #2016-04-06: DISABLED: there are unfortunately http-only links on the pages.
-          #Header set "Content-Security-Policy" "upgrade-insecure-requests"
-
-          Header set "X-Frame-Options" "SAMEORIGIN"
-        '';
-
-        local = [
-          {
-            ip = "127.0.0.1";
-            port = 80;
-          }
-          {
-            ip = "::1";
-            port = 80;
-          }
-        ];
-      in
-      {
-        "comicslate.org" = {
-          listen = local;
-          documentRoot = "/var/www/comicslate.org";
-          serverAliases = [
-            # localhost doesn't have HTTPS certificate, but Chrome is precompiled
-            # with hardcoded list of HSTS which includes comicslate.org, forcing
-            # the browser to try HTTPS regardless of options and flags.
-            #
-            # We use a fake hostname in our renderer to avoid hitting HSTS list.
-            "render"
-          ];
-          extraConfig = ''
-            ${log "comicslate.org"}
-            ${safety}
-
-            <Directory /var/www/comicslate.org>
-              Options FollowSymLinks MultiViews
-              AllowOverride All
-            </Directory>
-          '';
-        };
-        "test.comicslate.org" = {
-          listen = local;
-          documentRoot = "/var/www/test.comicslate.org";
-          extraConfig = ''
-            ${log "test.comicslate.org"}
-            ${safety}
-
-            <Directory /var/www/test.comicslate.org>
-              Options FollowSymLinks MultiViews
-              AllowOverride All
-            </Directory>
-          '';
-        };
-        "admin.comicslate.org" = {
-          listen = local;
-          documentRoot = "/var/www";
-          extraConfig = ''
-            ${log "admin.comicslate.org"}
-            <Directory /var/www>
-              Dav On
-              AllowOverride None
-              DirectoryIndex disabled
-
-              AuthType Basic
-              AuthName "Hoppla"
-              AuthUserFile ${config.sops.secrets.webdav-password.path}
-              Require valid-user
-
-              <FilesMatch "^\.ht">
-                Require valid-user
-              </FilesMatch>
-            </Directory>
-          '';
-        };
-        "app.comicslate.org" = {
-          listen = local;
-          extraConfig = ''
-            ${log "app.comicslate.org"}
-            AddOutputFilterByType DEFLATE application/json text/plain
-            ProxyPreserveHost On
-            ProxyPass "/" "http://localhost:8081/"
-          '';
-        };
-        "osp.dget.cc" = {
-          listen = local;
-          documentRoot = "/var/www/osp.dget.cc";
-          extraConfig = log "osp.dget.cc";
-        };
-      };
+  services.nginx.virtualHosts."osp.dget.cc" = {
+    root = "/var/www/osp.dget.cc";
+    extraConfig = ''
+      access_log /var/log/nginx/osp.dget.cc.access.log combined;
+    '';
   };
 
   systemd.services.archives = {
@@ -696,6 +583,19 @@
 
   # Doesn't matter with impermanence, and better to know that on
   # each deploy rather than reboot.
+  # The httpd module used to create wwwrun, which ran the renderer and
+  # the maintenance timers (archives/cleanup). Those jobs now share the
+  # wiki state tree with the engine (user dokuwiki, primary group
+  # nginx), so wwwrun joins that group; uid/gid stay 54 so the rsynced
+  # .htsecure tree needs no re-ownership.
+  users.users.wwwrun = {
+    uid = config.ids.uids.wwwrun;
+    isSystemUser = true;
+    group = "wwwrun";
+    extraGroups = [ "nginx" ];
+  };
+  users.groups.wwwrun.gid = config.ids.gids.wwwrun;
+
   users.mutableUsers = false;
 
   system.stateVersion = "25.11";

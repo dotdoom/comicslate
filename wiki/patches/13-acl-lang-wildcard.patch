@@ -1,0 +1,32 @@
+Comicslate site hack, ported from the Greebo-era core patch: ACL lines
+whose page id contains %LANG% are expanded against
+plugin.translation.translations at request time, so every language
+namespace can be granted once instead of per-language rule lines.
+
+--- a/inc/auth.php	2026-12-26 00:00:00.000000000 +0000
++++ b/inc/auth.php	2026-12-26 00:00:00.000000000 +0000
+@@ -136,6 +136,7 @@
+ function auth_loadACL()
+ {
+     global $config_cascade;
++    global $conf;
+     global $USERINFO;
+     /* @var Input $INPUT */
+     global $INPUT;
+@@ -158,6 +159,16 @@
+             $rest = str_replace('%USER%', auth_nameencode($INPUT->server->str('REMOTE_USER')), $rest);
+         }
+ 
++        // substitute language wildcard (its 1:m), comicslate site hack
++        if (strstr($line, '%LANG%')) {
++            if (!empty($conf['plugin']['translation']['translations'])) {
++                foreach (explode(' ', $conf['plugin']['translation']['translations']) as $lngt) {
++                    $out[] = str_replace('%LANG%', $lngt, $id) . "\t" . $rest;
++                }
++            }
++            continue;
++        }
++
+         // substitute group wildcard (its 1:m)
+         if (strstr($line, '%GROUP%')) {
+             // if user is not logged in, grps is empty, no output will be added (i.e. skipped)

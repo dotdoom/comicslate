@@ -1,0 +1,11 @@
+--- a/inc/Menu/Item/Edit.php	2026-12-25 01:34:40.637332474 +0000
++++ b/inc/Menu/Item/Edit.php	2026-12-25 01:35:35.073523592 +0000
+@@ -40,7 +40,7 @@
+             }
+         } else {
+             if (auth_quickaclcheck($INFO['id']) < AUTH_READ) throw new \RuntimeException("no permission to read");
+-            $this->params = ['do' => ''];
++            $this->params = ['do' => 'show'];
+             $this->type = 'show';
+             $this->accesskey = 'v';
+         }

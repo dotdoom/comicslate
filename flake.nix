@@ -45,6 +45,11 @@
         pre-commit-check = inputs.git-hooks.lib.${system}.run (
           {
             src = ./.;
+            # Core patches are verbatim unified diffs against upstream
+            # DokuWiki (context lines carry upstream's trailing spaces;
+            # hunk offsets count every line). Whitespace fixers silently
+            # corrupt them; they are sunset-able artifacts, not source.
+            excludes = [ "^wiki/patches/" ];
           }
           // inputs.fw_nix.lib.pre-commit
         );

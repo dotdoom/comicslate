@@ -1,0 +1,11 @@
+--- a/inc/Sitemap/Mapper.php	2026-12-25 01:34:40.634242105 +0000
++++ b/inc/Sitemap/Mapper.php	2026-12-25 01:35:35.072029486 +0000
+@@ -65,6 +65,8 @@
+         foreach ($pages as $id) {
+             //skip hidden, non existing and restricted files
+             if (isHiddenPage($id)) continue;
++            // вставка 2021.02.06 для фильтрации номерных статей из sitemap для его уменьшения
++            if (preg_match('/[:\/]\d\d\d\d$/', $id)) continue;
+             if (auth_aclcheck($id, '', []) < AUTH_READ) continue;
+             $item = Item::createFromID($id);
+             if ($item instanceof Item)

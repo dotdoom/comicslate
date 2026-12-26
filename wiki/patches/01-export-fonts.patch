@@ -1,0 +1,34 @@
+--- a/inc/Action/Export.php	2026-12-25 01:34:40.636216642 +0000
++++ b/inc/Action/Export.php	2026-12-25 01:35:35.073456150 +0000
+@@ -49,6 +49,17 @@
+         // search engines: never cache exported docs! (Google only currently)
+         $headers['X-Robots-Tag'] = 'noindex';
+ 
++        // шрифты Google Fonts для экспорта, на каждую языковую версию своя подгрузка
++        $dfont = '';
++        switch ($conf['lang']) {
++            case 'he': $dfont = 'Frank+Ruhl+Libre:wght@700'; break;
++            case 'hi': $dfont = 'Inknut+Antiqua'; break;
++            case 'ko': $dfont = 'Jua'; break;
++            case 'ja': $dfont = 'Kosugi+Maru'; break;
++            case 'zh': $dfont = 'ZCOOL+KuaiLe'; break;
++            default: break;
++        }
++
+         $mode = substr($this->actionname, 7);
+         switch ($mode) {
+             case 'raw':
+@@ -68,9 +79,12 @@
+                 tpl_metaheaders();
+                 $pre .= ob_get_clean();
+ 
++                $pre .= '<link rel="preconnect" href="https://fonts.gstatic.com">' . DOKU_LF;
++                $pre .= '<link href="https://fonts.googleapis.com/css2?family=Open+Sans&display=swap" rel="stylesheet">' . DOKU_LF;
++                if ($dfont != '') $pre .= '<link rel="preload" href="https://fonts.googleapis.com/css2?family=' . $dfont . '&amp;display=swap" as="style" crossorigin="anonymous">' . DOKU_LF;
+                 $pre .= '</head>' . DOKU_LF;
+                 $pre .= '<body>' . DOKU_LF;
+-                $pre .= '<div class="dokuwiki export">' . DOKU_LF;
++                $pre .= '<div class="dokuwiki lang-' . $conf['lang'] . ' export">' . DOKU_LF;
+ 
+                 // get toc
+                 $pre .= tpl_toc(true);

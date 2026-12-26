@@ -1,0 +1,11 @@
+--- a/inc/Menu/Item/ImgBackto.php	2026-12-25 01:34:40.638959066 +0000
++++ b/inc/Menu/Item/ImgBackto.php	2026-12-25 01:35:35.073582679 +0000
+@@ -18,7 +18,7 @@
+         $this->svg = DOKU_INC . 'lib/images/menu/12-back_arrow-left.svg';
+         $this->type = 'img_backto';
+         $this->params = [];
+-        $this->accesskey = 'b';
++        $this->accesskey = 'k';
+         $this->replacement = $ID;
+     }
+ }

@@ -1,0 +1,13 @@
+--- a/inc/Ui/Editor.php	2026-12-25 01:34:40.638959066 +0000
++++ b/inc/Ui/Editor.php	2026-12-25 01:35:35.073687105 +0000
+@@ -111,7 +111,9 @@
+             $form->addButton('do[preview]', $lang['btn_preview'])->attr('type', 'submit')
+                 ->attrs(['accesskey' => 'p'])
+                 ->id('edbtn__preview');
+-            $form->addButton('do[cancel]', $lang['btn_cancel'])->attr('type', 'submit');
++            $form->addButton('do[cancel]', $lang['btn_cancel'])->attr('type', 'submit')
++                ->attrs(['accesskey' => 'w', 'tabindex' => '6'])
++                ->id('edbtn__cancel');
+             $form->addTagClose('div'); // close div editButtons class
+ 
+             // add a textbox for edit summary

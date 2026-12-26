@@ -1,0 +1,45 @@
+--- a/inc/common.php	2026-12-25 02:00:33.933479249 +0000
++++ b/inc/common.php	2026-12-25 01:56:48.514436677 +0000
+@@ -326,6 +326,8 @@
+     //export minimal info to JS, plugins can add more
+     $JSINFO['id'] = $ID;
+     $JSINFO['namespace'] = isset($INFO) ? (string)$INFO['namespace'] : '';
++    // корневая папка = язык страницы, читается template-скриптом comicslate
++    $JSINFO['lang'] = explode(':', $ID)[0];
+     $JSINFO['ACT'] = act_clean($ACT);
+     $JSINFO['useHeadingNavigation'] = (int)useHeading('navigation');
+     $JSINFO['useHeadingContent'] = (int)useHeading('content');
+@@ -724,6 +726,7 @@
+     global $SUF;
+     global $SUM;
+     global $conf;
++    global $ID;
+     global $INFO;
+     /* @var Input $INPUT */
+     global $INPUT;
+@@ -756,6 +759,12 @@
+             $re[] = $block;
+         }
+         if (count($re) && preg_match('#(' . implode('|', $re) . ')#si', $text, $matches)) {
++            // журнал заблокированных правок для ручного разбора
++            io_saveFile($conf['metadir'] . '/wordblock.log', strftime($conf['dformat']) . "\t" . $matches[0] . "\t" . $ID
++                . ($_SERVER['REMOTE_USER'] ?? '') . "\t"
++                . ($_SERVER['REMOTE_ADDR'] ?? '') . ':' . ($_SERVER['SERVER_PORT'] ?? '') . "\t"
++                . gethostbyaddr($_SERVER['REMOTE_ADDR'] ?? '') . "\t"
++                . ($_SERVER['HTTP_USER_AGENT'] ?? '') . "\n", true);
+             // prepare event data
+             $data = [];
+             $data['matches'] = $matches;
+@@ -1603,10 +1612,9 @@
+     if ($username === null) {
+         $data['username'] = $username = $INPUT->server->str('REMOTE_USER');
+         if ($textonly) {
+-            $data['name'] = $INFO['userinfo']['name'] . ' (' . $INPUT->server->str('REMOTE_USER') . ')';
++            $data['name'] = '<a href="/doku.php?do=profile">' . $INFO['userinfo']['name'] . '</a> (' . $INPUT->server->str('REMOTE_USER') . ')';
+         } else {
+-            $data['name'] = '<bdi>' . hsc($INFO['userinfo']['name']) . '</bdi> ' .
+-                '(<bdi>' . hsc($INPUT->server->str('REMOTE_USER')) . '</bdi>)';
++            $data['name'] = '<a href="/doku.php?do=profile"><bdi>' . hsc($INFO['userinfo']['name']) . '</bdi></a> (<bdi>' . hsc($INPUT->server->str('REMOTE_USER')) . '</bdi>)';
+         }
+     }
+ 

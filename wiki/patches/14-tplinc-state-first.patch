@@ -1,0 +1,34 @@
+Templates live in the writable state tree (installed/updated by the
+Extension Manager like plugins). Two lookups had to learn about it:
+template() picks the main file dispatched by inc/actions.php, and
+tpl_incdir() feeds CSS/JS aggregation plus the EM install dir. Both
+consult the state copy (DOKU_TPLLOCAL, defined in the site preload)
+before the read-only package. URLs stay identical because nginx
+resolves /lib/tpl statics state-first.
+
+--- a/inc/template.php	2026-12-26 11:45:40 +0000
++++ b/inc/template.php	2026-12-26 11:45:40 +0000
+@@ -36,8 +36,10 @@
+ {
+     global $conf;
+ 
+-    if (@is_readable(DOKU_INC . 'lib/tpl/' . $conf['template'] . '/' . $file))
+-        return DOKU_INC . 'lib/tpl/' . $conf['template'] . '/' . $file;
++    // comicslate site hack: resolve through tpl_incdir so the state
++    // tree (Extension Manager installs) is consulted first
++    if (@is_readable(tpl_incdir() . $file))
++        return tpl_incdir() . $file;
+ 
+     return DOKU_INC . 'lib/tpl/dokuwiki/' . $file;
+ }
+@@ -56,6 +58,10 @@
+ {
+     global $conf;
+     if (!$tpl) $tpl = $conf['template'];
++    // comicslate site hack: the writable state tree wins over the package
++    if (defined('DOKU_TPLLOCAL') && is_dir(DOKU_TPLLOCAL . $tpl)) {
++        return DOKU_TPLLOCAL . $tpl . '/';
++    }
+     return DOKU_INC . 'lib/tpl/' . $tpl . '/';
+ }
+ 

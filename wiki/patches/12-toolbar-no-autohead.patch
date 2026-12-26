@@ -1,0 +1,36 @@
+--- a/inc/toolbar.php	2026-12-25 01:34:40.641265717 +0000
++++ b/inc/toolbar.php	2026-12-25 01:35:35.073992934 +0000
+@@ -72,33 +72,6 @@
+                 'block'  => false
+             ],
+             [
+-                'type'   => 'autohead',
+-                'title'  => $lang['qb_hequal'],
+-                'icon'   => 'hequal.png',
+-                'key'    => '8',
+-                'text'   => $lang['qb_h'],
+-                'mod'    => 0,
+-                'block'  => true
+-            ],
+-            [
+-                'type'   => 'autohead',
+-                'title'  => $lang['qb_hminus'],
+-                'icon'   => 'hminus.png',
+-                'key'    => '9',
+-                'text'   => $lang['qb_h'],
+-                'mod'    => 1,
+-                'block'  => true
+-            ],
+-            [
+-                'type'   => 'autohead',
+-                'title'  => $lang['qb_hplus'],
+-                'icon'   => 'hplus.png',
+-                'key'    => '0',
+-                'text'   => $lang['qb_h'],
+-                'mod'    => -1,
+-                'block'  => true
+-            ],
+-            [
+                 'type'   => 'picker',
+                 'title'  => $lang['qb_hs'],
+                 'icon'   => 'h.png',
