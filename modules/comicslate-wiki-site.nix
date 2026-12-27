@@ -41,6 +41,13 @@
   # smith makes the wiki the catch-all for unknown Host headers; the
   # test VM is the only site anyway.
   defaultVhost ? true,
+  # Per-vhost log directory for access/full/error logs and php-fpm.
+  # Smith points it at the data volume: /var/log there is tmpfs, and
+  # every log byte written there is a byte of RAM the box lacks.
+  logDir ? "/var/log/nginx",
+  # Rendered-page micro-cache directory; cache data, not logs, so it
+  # lives outside logDir (same volume, its own tree).
+  fcgiCacheDir ? "/var/cache/${domain}-fcgi",
 }:
 {
   config,
@@ -64,13 +71,27 @@ let
   # the media farm).
   protectedSettings = {
     savedir = stateDir;
-    # 02770/0660 in PHP's decimal notation (504/432). The setgid bit
-    # matters: comicsbot (wwwrun, nginx group) and the wiki pool
-    # (dokuwiki) share data/media, and every new directory must pass
-    # the nginx group to its children for both writers to keep
-    # managing each other's files.
-    dmode = 1528;
+    # Logs live outside the state tree, beside the web server's own
+    # (.htsecure on smith); the state directory is for content.
+    logdir = "${logDir}/dokuwiki";
+    # 0770/0660 in PHP's decimal notation (504/432). Deliberately
+    # WITHOUT the setgid bit: these values are compared against what
+    # the umask (0007) yields, and only differing ones make DokuWiki
+    # chmod every new file - which the phpfpm unit's
+    # RestrictSUIDSGID hardening then rejects with EPERM, flooding
+    # the error log on every save. Group inheritance for comicsbot
+    # (wwwrun) and the wiki pool (dokuwiki, nginx group) sharing the
+    # state tree comes from the setgid bit on the parent directories
+    # themselves, which the kernel passes to children automatically.
+    dmode = 504;
     fmode = 432;
+    # The state local.php carried cachetime=0 from the Greebo era,
+    # which silently disables the page cache: every hit became a full
+    # re-render, and a swarm of ~500 crawler IPs melted the two cores.
+    # Comic pages rarely change and DokuWiki invalidates on edit, so
+    # cached content is never stale to readers; one hour caps the
+    # blast radius of any missed invalidation.
+    cachetime = 3600;
   }
   // extraProtected;
 
@@ -196,27 +217,6 @@ let
     '';
   });
 
-  # The 14 extensions DokuWiki ships in its release tarball (its own
-  # isBundled() list minus 'testing', absent from releases). EM treats
-  # these as core-managed; here they are symlinks into the active
-  # package so a core switch re-points them atomically.
-  bundledPlugins = [
-    "acl"
-    "authad"
-    "authldap"
-    "authpdo"
-    "authplain"
-    "config"
-    "extension"
-    "info"
-    "logviewer"
-    "popularity"
-    "revert"
-    "safefnrecode"
-    "styling"
-    "usermanager"
-  ];
-
   phpOptions = {
     # Doku relies on filesystem lookup a lot, this cache is handy.
     realpath_cache_size = "40M";
@@ -242,10 +242,10 @@ in
       "listen.owner" = webserver.user;
       "listen.group" = webserver.group;
       "pm" = "dynamic";
-      "pm.max_children" = 8;
-      "pm.start_servers" = 2;
-      "pm.min_spare_servers" = 2;
-      "pm.max_spare_servers" = 4;
+      "pm.max_children" = 12;
+      "pm.start_servers" = 4;
+      "pm.min_spare_servers" = 3;
+      "pm.max_spare_servers" = 6;
       # PHP workers grow large over time; recycled like the old prefork
       # MaxConnectionsPerChild did.
       "pm.max_requests" = 500;
@@ -253,26 +253,38 @@ in
     // extraPoolConfig;
   };
 
-  # The wiki writes nothing into the store (ProtectSystem=full), all of
-  # this is the data tree.
-  systemd.tmpfiles.rules = map (d: "d ${stateDir}/${d} 0770 ${wikiUser} ${webserver.group} - -") [
-    "attic"
-    "cache"
-    "index"
-    "locks"
-    "log"
-    "media"
-    "media_attic"
-    "media_meta"
-    "meta"
-    "pages"
-    "tmp"
+  # The wiki writes nothing into the store (ProtectSystem=full). Only
+  # the log and cache trees are seeded; the state skeleton under
+  # ${stateDir} needs no management - DokuWiki creates missing data
+  # directories itself (io_savefile/io_mkdir_p), and the modes it
+  # gets match dmode/fmode thanks to the phpfpm umask.
+  systemd.tmpfiles.rules = [
+    # The log directory must exist before nginx or php-fpm open their
+    # files; the nginx group carries the wiki pool and wwwrun jobs in.
+    "d ${logDir} 2770 root ${webserver.group} -"
+    "d ${logDir}/dokuwiki 2770 ${wikiUser} ${webserver.group} -"
+    # nginx creates the cache tree as root on startup; the worker
+    # (unprivileged) must write into it, so seed it ourselves.
+    "d ${fcgiCacheDir} 0770 ${webserver.user} ${webserver.group} - -"
+    # nginx's config test runs unprivileged and must be able to open
+    # every log it will write; the "f" rule also re-owns files left
+    # behind by the old Apache worker user.
+    "f ${logDir}/nginx-error.log 0664 ${webserver.user} ${webserver.group} -"
+    "f ${logDir}/nginx.access.log 0664 ${webserver.user} ${webserver.group} -"
+    "f ${logDir}/${domain}.access.log 0664 ${webserver.user} ${webserver.group} -"
+    "f ${logDir}/${domain}.full.log 0664 ${webserver.user} ${webserver.group} -"
+    "f ${logDir}/${domain}.error.log 0664 ${webserver.user} ${webserver.group} -"
+    # Created by the root php-fpm master with 0600; group-readable
+    # so the WebDAV user (the nginx worker) can read it too.
+    "f ${logDir}/php-fpm.log 0640 root ${webserver.group} -"
   ];
 
   # Keeps the bundled-plugin symlinks pointed at the active package
   # (created on first boot, re-pointed on every activation, dangling
-  # leftovers from previous generations pruned). Never touches real
-  # directories: those are Extension-Manager-owned state.
+  # leftovers from previous generations pruned). The bundled set is
+  # read from the package itself, not a mirrored list: a core upgrade
+  # that gains or drops a plugin needs no config change. Never touches
+  # real directories: those are Extension-Manager-owned state.
   systemd.services.wiki-ext-link = {
     wantedBy = [ "multi-user.target" ];
     after = [ "local-fs.target" ] ++ lib.optional (stateMount != null) stateMount;
@@ -293,7 +305,8 @@ in
         exit 0
       fi
       mkdir -p ${siteRoot}/lib/plugins ${siteRoot}/lib/tpl ${siteRoot}/conf
-      for name in ${builtins.concatStringsSep " " bundledPlugins}; do
+      find "$pkg/lib/plugins" -mindepth 1 -maxdepth 1 -type d -printf '%f\n' |
+      while read -r name; do
         # Greebo left real directories behind where the symlinks go;
         # a frozen core copy would drift, so replace them.
         target=${siteRoot}/lib/plugins/$name
@@ -325,6 +338,142 @@ in
     recommendedGzipSettings = true;
     recommendedOptimisation = true;
   };
+
+  # http-context plumbing: the Apache-era detailed log format and the
+  # abuse budgets. The maps exempt loopback (nginx does not account
+  # empty keys), so comicsbot and health probes are never throttled,
+  # while every external client is keyed by its real IP (real_ip has
+  # already rewritten it when these evaluate). Rates are set for
+  # humans: a reader cannot hold 20 PHP requests per second, a
+  # scraper of the idx=/backlink pages (DokuWiki's most expensive
+  # renders) can and has been.
+  services.nginx.commonHttpConfig = lib.mkBefore ''
+    map $remote_addr $external_client {
+      default $binary_remote_addr;
+      127.0.0.1 "";
+      ::1 "";
+    }
+
+    map $request_uri $expensive_render {
+      default "";
+      "~*[\\?&](idx=|do=backlink|do=revisions|do=index|do=search)" $external_client;
+    }
+
+    # Constant key for every non-loopback client: with limit_conn
+    # this caps machine-wide concurrent PHP renders, so a swarm of
+    # slow unique pages sheds fast (429) instead of parking every
+    # php-fpm child and taking comicsbot's xmlrpc calls down too.
+    map $external_client $external_conns {
+      default "render";
+      "" "";
+    }
+
+    map "$request_method$request_uri" $xmlrpc_call {
+      default "";
+      "~^POST/lib/exe/xmlrpc\\.php(\\?.*)?$" $external_client;
+    }
+
+    # Honest AI crawlers by signature (they declare themselves); a
+    # real defense against the spoofed-UA ones lives at the edge
+    # (Cloudflare bot score), which a web server cannot replicate.
+    map $http_user_agent $ai_crawler {
+      default 0;
+      "~*(elevenlabs|gptbot|chatgpt-user|oai-searchbot|claudebot|claude-user|claude-web|anthropic-ai|ccbot|perplexitybot|perplexity-user|google-extended|bytespider|diffbot|dataforseo|meta-externalagent|meta-externalhit|amazonbot|applebot-extended|mistralai|duckassistbot|cohere-training-data-crawler|youbot)" 1;
+    }
+
+    # Origin micro-cache. DokuWiki renders one page in seconds on
+    # this box, and every anonymous page view drags css.php, js.php
+    # and a handful of genpng.php icons behind it; Cloudflare never
+    # caches any of it because PHP says no-store and none of those
+    # URLs look like static files. The swarm eats php-fpm with
+    # unique first-visits no per-IP limit can catch; this cache takes
+    # every repeat off PHP, cache_lock collapses a stampede on one
+    # page into a single render, and use_stale keeps readers on the
+    # last good copy while PHP drowns. Freshness: anonymous readers
+    # may see a page up to 5 minutes old after an edit; logged-in
+    # users (cookie present) always render live.
+    fastcgi_cache_path ${fcgiCacheDir} levels=1:2 keys_zone=wiki_pages:64m max_size=200m inactive=30m use_temp_path=off;
+
+    map $http_cookie $wiki_cookie_bypass {
+      "" 0;
+      default 1;
+    }
+
+    map $args $wiki_args_bypass {
+      default 0;
+      "~(^|&)do=(search|edit|login|logout|register|save|preview|revert|admin|export|plugin)" 1;
+    }
+
+    # Background job runners: their HTTP body is a placeholder, but
+    # replaying it from cache would suppress the job itself.
+    map $request_uri $wiki_uri_bypass {
+      default 0;
+      "~^/lib/exe/(taskrunner|cron)\\.php$" 1;
+    }
+
+    map $request_method $wiki_method_bypass {
+      GET 0;
+      HEAD 0;
+      default 1;
+    }
+
+    map "$wiki_cookie_bypass$wiki_args_bypass$wiki_uri_bypass$wiki_method_bypass" $wiki_dynamic {
+      default 1;
+      "0000" 0;
+    }
+
+    # DokuWiki starts a PHP session (Set-Cookie) on every request,
+    # including anonymous page views. A cached response must not
+    # replay one shared session cookie to every reader (and readers
+    # holding a cookie would bypass the cache forever), while login
+    # and edit flows must keep their cookies. Solution: hide the
+    # upstream header unconditionally and re-add it, via a variable,
+    # only on the dynamic side. A second Set-Cookie (the Greebo-era
+    # cleanup marker) would join with a comma and be dropped by
+    # browsers; it only ever expires a dead legacy cookie.
+    map $wiki_dynamic $resp_setcookie {
+      0 "";
+      default $upstream_http_set_cookie;
+    }
+
+    # Machine-wide render budget for the expensive pagelist renders.
+    # The current swarm shape is ~190 slow distributed IPs (about
+    # 3 hits/min each), which no per-IP budget can see; what protects
+    # the box and comicsbot is a total. Humans never come close to a
+    # shared 5 renders/second; robots collectively do and queue
+    # behind each other instead of behind php-fpm.
+    map $expensive_render $expensive_total {
+      "" "";
+      default "render";
+    }
+
+    limit_req_zone $external_client zone=wiki_dyn:16m rate=20r/s;
+    limit_req_zone $expensive_total zone=wiki_heavy_all:1m rate=5r/s;
+    limit_req_zone $expensive_render zone=wiki_heavy:16m rate=60r/m;
+    limit_req_zone $xmlrpc_call zone=wiki_xmlrpc:16m rate=10r/m;
+    limit_conn_zone $external_client zone=wiki_conn:16m;
+    limit_conn_zone $external_conns zone=external_render:1m;
+
+    # The multi-line forensic log the Apache CustomLog used to write.
+    log_format comicslate_full "[$time_iso8601]\n  Client: $remote_addr ($http_cf_ipcountry)\n  Request: $http_x_forwarded_proto://$host $request\n  User-Agent: $http_user_agent\n  Referer: $http_referer\n  Server: [$server_addr:$server_port] $server_name\n  Response: HTTP $status $sent_http_location, $body_bytes_sent bytes of $sent_http_content_type ($sent_http_content_encoding) in $request_time sec\n";
+  '';
+
+  # Everything logs; nothing lands in /var/log (tmpfs on smith).
+  # nginx opens these as root before dropping privileges, so the
+  # directory needs no extra rights for the worker.
+  services.nginx.logError = "${logDir}/nginx-error.log";
+
+  # Default access log for vhosts without one of their own (the
+  # module default would be the compiled-in /var/log/nginx path).
+  services.nginx.appendHttpConfig = ''
+    access_log ${logDir}/nginx.access.log combined;
+  '';
+
+  # The phpfpm module hardcodes syslog; the journal is RAM-backed on
+  # smith, so put it on the volume too. php-fpm's master opens it as
+  # root before the privilege drop and reopens it on USR2, which is
+  # exactly what logrotate's reload does.
+  services.phpfpm.settings.error_log = lib.mkForce "${logDir}/php-fpm.log";
 
   services.nginx.virtualHosts.${domain} = {
     inherit serverAliases;
@@ -443,6 +592,41 @@ in
           fastcgi_buffer_size 32k;
           fastcgi_buffers 8 32k;
           fastcgi_busy_buffers_size 64k;
+          # Abusive clients get a fast 429 here instead of queueing
+          # behind the php-fpm pool; loopback is exempt via the maps.
+          limit_req zone=wiki_dyn burst=60 nodelay;
+          limit_req zone=wiki_heavy burst=20 nodelay;
+          limit_req zone=wiki_heavy_all burst=15 nodelay;
+          limit_req zone=wiki_xmlrpc burst=8 nodelay;
+          limit_req_status 429;
+          limit_conn external_render 6;
+          limit_conn_status 429;
+
+          fastcgi_cache wiki_pages;
+          fastcgi_cache_key "$scheme$host$request_uri$http_accept_encoding";
+          fastcgi_cache_valid 200 5m;
+          fastcgi_cache_valid 404 30s;
+          fastcgi_cache_bypass $wiki_dynamic;
+          fastcgi_no_cache $wiki_dynamic;
+          # DokuWiki always says no-store assuming no front cache;
+          # the bypass maps above are the real policy. Set-Cookie
+          # must be ignored for the same reason: nginx refuses to
+          # store any response carrying one, and DokuWiki sets a
+          # session cookie on every request; $resp_setcookie decides
+          # client-side what actually gets replayed.
+          fastcgi_ignore_headers Cache-Control Expires Vary Set-Cookie;
+          fastcgi_cache_lock on;
+          fastcgi_cache_lock_timeout 25s;
+          fastcgi_cache_use_stale error timeout updating;
+          fastcgi_hide_header Set-Cookie;
+          add_header Set-Cookie $resp_setcookie always;
+          add_header X-Cache $upstream_cache_status always;
+          # add_header here shadows the server-level X-Frame-Options.
+          add_header X-Frame-Options "SAMEORIGIN" always;
+          # A render still running this long is pathological (huge
+          # search or index scan); cut it off instead of letting it
+          # hold a php-fpm child hostage while clients time out.
+          fastcgi_read_timeout 25s;
           fastcgi_pass unix:${config.services.phpfpm.pools."dokuwiki-${domain}".socket};
         '';
       };
@@ -457,7 +641,16 @@ in
       real_ip_header CF-Connecting-IP;
       real_ip_recursive on;
 
-      access_log /var/log/nginx/${domain}.access.log combined;
+      if ($ai_crawler) {
+        return 403;
+      }
+
+      limit_conn wiki_conn 32;
+      limit_conn_status 429;
+
+      access_log ${logDir}/${domain}.access.log combined;
+      access_log ${logDir}/${domain}.full.log comicslate_full;
+      error_log ${logDir}/${domain}.error.log warn;
 
       add_header X-Frame-Options "SAMEORIGIN" always;
 
@@ -477,4 +670,11 @@ in
 
   systemd.services."phpfpm-dokuwiki-${domain}".serviceConfig.LimitNOFILE = 65536;
   systemd.services.nginx.serviceConfig.LimitNOFILE = 65536;
+  # The nginx unit sandboxes with ProtectSystem=strict; the log
+  # directory on the data volume must be explicitly writable or the
+  # error log cannot be opened even by the root master process.
+  systemd.services.nginx.serviceConfig.ReadWritePaths = [
+    logDir
+    fcgiCacheDir
+  ];
 }

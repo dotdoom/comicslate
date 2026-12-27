@@ -17,6 +17,11 @@ let
     stateDir = "/var/www/comicslate.org/data";
     siteRoot = "/var/www/comicslate.org";
     stateMount = "var-www.mount";
+    # /var/log is tmpfs on smith; every log lives on the data volume,
+    # where Apache kept them. The fastcgi render cache is data, not
+    # logs, so it gets a sibling tree rather than hiding in log/.
+    logDir = "/var/www/.htsecure/log";
+    fcgiCacheDir = "/var/www/.htsecure/cache/fcgi";
     # comicsbot renders through http://127.0.0.1/ sending Host: render
     # (a fake hostname dodges Chrome's hardcoded HSTS entry for
     # comicslate.org); the old Apache had the same alias.
@@ -427,6 +432,9 @@ in
       daily = true;
       minsize = "5M";
       missingok = true;
+      # The directory is root:nginx 2770; logrotate refuses to touch
+      # files in a non-root-writable group unless told who to act as.
+      su = "root nginx";
       rotate = 9;
       compress = true;
       delaycompress = true;
@@ -436,10 +444,16 @@ in
 
       postrotate = ''
         ${pkgs.systemd}/bin/systemctl kill --kill-whom=main --signal=USR1 nginx.service || true
+        # php-fpm reopens its error log on USR2; a missing pool must
+        # not fail the rotation.
+        ${pkgs.systemd}/bin/systemctl reload phpfpm-dokuwiki-comicslate.org.service || true
       '';
     };
   };
 
+  # The Apache-era logs of these two vhosts are wwwrun-owned; the
+  # unprivileged nginx config test (and later the worker) needs to
+  # open them. tmpfiles "f" re-owns them once per activation.
   services.journald.settings.Journal.Storage = "volatile";
 
   system.autoUpgrade = {
@@ -458,6 +472,12 @@ in
   systemd.tmpfiles.rules = [
     # comicsbot seeds its web-editable render.js here on first start.
     "d /var/www/.htsecure/comicsbot 0755 wwwrun wwwrun -"
+    # The Apache-era logs of these two vhosts are wwwrun-owned; the
+    # unprivileged nginx config test (and later the worker) needs to
+    # open them. tmpfiles "f" re-owns them once per activation.
+    "f /var/www/.htsecure/log/admin.comicslate.org.access.log 0664 nginx nginx -"
+    "f /var/www/.htsecure/log/app.comicslate.org.access.log 0664 nginx nginx -"
+    "f /var/www/.htsecure/log/osp.dget.cc.access.log 0664 nginx nginx -"
   ];
 
   # The default soft limit of 1024 is hit as soon as traffic picks up, and
@@ -475,6 +495,7 @@ in
     root = "/var/www";
     basicAuthFile = config.sops.secrets.webdav-password.path;
     extraConfig = ''
+      access_log /var/www/.htsecure/log/admin.comicslate.org.access.log combined;
       dav_methods PUT DELETE MKCOL COPY MOVE;
       dav_ext_methods PROPFIND OPTIONS LOCK UNLOCK;
       dav_ext_lock zone=davlock;
@@ -489,12 +510,15 @@ in
       proxyPass = "http://127.0.0.1:8081";
       recommendedProxySettings = true;
     };
+    extraConfig = ''
+      access_log /var/www/.htsecure/log/app.comicslate.org.access.log combined;
+    '';
   };
 
   services.nginx.virtualHosts."osp.dget.cc" = {
     root = "/var/www/osp.dget.cc";
     extraConfig = ''
-      access_log /var/log/nginx/osp.dget.cc.access.log combined;
+      access_log /var/www/.htsecure/log/osp.dget.cc.access.log combined;
     '';
   };
 
