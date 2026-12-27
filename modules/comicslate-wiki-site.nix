@@ -1,6 +1,5 @@
 # The comicslate DokuWiki site: core package + php-fpm + nginx + the
-# symlink glue, consumed identically by production (smith) and the test
-# VM (dwtest), so what is verified in the VM is literally what ships.
+# symlink glue, the whole production wiki stack as one module.
 #
 # The split of responsibilities (see adr/ADR-0001):
 #
@@ -18,7 +17,7 @@
 #            reads and writes every setting there.
 #
 # There is deliberately no seeding: state is populated by hand (scp
-# from the old installation), which is also how dwtest gets its copy.
+# from the old installation).
 {
   domain,
   phpPackage,
@@ -74,8 +73,10 @@ let
     # Logs live outside the state tree, beside the web server's own
     # (.htsecure on smith); the state directory is for content.
     logdir = "${logDir}/dokuwiki";
-    # 0770/0660 in PHP's decimal notation (504/432). Deliberately
-    # WITHOUT the setgid bit: these values are compared against what
+    # 0770/0660 in PHP's decimal notation (504/432): Nix reads a
+    # literal `0770` as decimal 770 = 0o1402, which silently produces
+    # dr------wT directories. Deliberately WITHOUT the setgid bit:
+    # these values are compared against what
     # the umask (0007) yields, and only differing ones make DokuWiki
     # chmod every new file - which the phpfpm unit's
     # RestrictSUIDSGID hardening then rejects with EPERM, flooding

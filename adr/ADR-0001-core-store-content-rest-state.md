@@ -2,7 +2,7 @@
 # status: one of proposed | accepted | deprecated | superseded
 status: accepted
 date: 2026-12-26
-decision-makers: Artem, Crush (session transcripts in comicsbot/.crush/compaction)
+decision-makers: Artem
 ---
 
 # ADR-0001: DokuWiki core is immutable store content; everything editable lives in state
@@ -88,7 +88,7 @@ Manager and Config Manager are the only writers.
 - Bad, because the Config Manager can rewrite `local.php` wholesale;
   machine-critical keys are pinned in the protected layer so an admin
   save cannot break the site, but a bad admin edit can still land in
-  production (the dwtest VM is the preview habit).
+  production without a staging step.
 
 ## Alternatives Considered
 
