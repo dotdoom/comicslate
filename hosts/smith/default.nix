@@ -215,17 +215,6 @@ in
     ];
   };
 
-  # The pre-migration volume stays mounted read-only until it has been
-  # inspected and destroyed; remove this entry afterwards.
-  fileSystems."/var/www-old" = {
-    device = "/dev/disk/by-id/scsi-0HC_Volume_103973620";
-    fsType = "ext4";
-    options = [
-      "ro"
-      "nofail"
-    ];
-  };
-
   nixpkgs.config.allowUnfree = true; # for google-chrome
 
   # Partial-encrypted JSON: every value is encrypted, keys stay visible in
