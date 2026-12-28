@@ -202,12 +202,12 @@ let
           'plugin'   => array($state . 'conf/plugin_lang/', $dokuInc . 'conf/plugin_lang/'),
           'template' => array($state . 'conf/template_lang/', $dokuInc . 'conf/template_lang/'),
         ),
-        # The site template lives in state; its style.ini feeds the
-        # CSS/LESS build, with its relative file paths resolved from
-        # the web root (where nginx serves state first).
+        # The site template lives in state. Its style.ini must be
+        # registered as the 'default' cascade group, because DokuWiki
+        # resolves stylesheet-relative urls against the template web
+        # location only for that group (StyleUtils::getWebbase).
         'styleini' => array(
-          'default' => array($dokuInc . 'lib/tpl/%TEMPLATE%/style.ini'),
-          'local'   => array($state . 'lib/tpl/%TEMPLATE%/style.ini'),
+          'default' => array($dokuInc . 'lib/tpl/%TEMPLATE%/style.ini', $state . 'lib/tpl/%TEMPLATE%/style.ini'),
         ),
       );
   '';
@@ -424,17 +424,34 @@ in
     }
 
     # DokuWiki starts a PHP session (Set-Cookie) on every request,
-    # including anonymous page views. A cached response must not
+    # including anonymous page views, so cached responses must not
     # replay one shared session cookie to every reader (and readers
-    # holding a cookie would bypass the cache forever), while login
-    # and edit flows must keep their cookies. Solution: hide the
-    # upstream header unconditionally and re-add it, via a variable,
-    # only on the dynamic side. A second Set-Cookie (the Greebo-era
-    # cleanup marker) would join with a comma and be dropped by
-    # browsers; it only ever expires a dead legacy cookie.
-    map $wiki_dynamic $resp_setcookie {
+    # holding a cookie would bypass the cache forever). Re-adding the
+    # upstream header via $upstream_http_set_cookie would join DokuWiki's
+    # several login cookies into one comma-joined header that every
+    # HTTP client then drops wholesale, silently breaking all logins
+    # (browser and XML-RPC clients alike), so each cookie is extracted
+    # and re-added as its own header on the dynamic side. The Greebo-era
+    # cleanup marker ("deleted") only ever expires a dead legacy cookie
+    # and is dropped.
+    map $upstream_http_set_cookie $_setcookie_session_raw {
+      default "";
+      "~(?<m>DokuWiki=[^;,]+)" "$m; path=/; HttpOnly; SameSite=Lax";
+    }
+    map $upstream_http_set_cookie $_setcookie_login_raw {
+      default "";
+      "~(?<m>DW[0-9a-f]+=(?!deleted)[^;,]+)" "$m; path=/; HttpOnly; SameSite=Lax";
+    }
+    # Only on the dynamic side; a cached response must never carry a
+    # session cookie, or every reader of the cached entry would get
+    # one and then bypass the cache forever.
+    map $wiki_dynamic $setcookie_session {
       0 "";
-      default $upstream_http_set_cookie;
+      default "$_setcookie_session_raw";
+    }
+    map $wiki_dynamic $setcookie_login {
+      0 "";
+      default "$_setcookie_login_raw";
     }
 
     # Machine-wide render budget for the expensive pagelist renders.
@@ -613,14 +630,14 @@ in
           # the bypass maps above are the real policy. Set-Cookie
           # must be ignored for the same reason: nginx refuses to
           # store any response carrying one, and DokuWiki sets a
-          # session cookie on every request; $resp_setcookie decides
-          # client-side what actually gets replayed.
+          # session cookie on every request.
           fastcgi_ignore_headers Cache-Control Expires Vary Set-Cookie;
           fastcgi_cache_lock on;
           fastcgi_cache_lock_timeout 25s;
           fastcgi_cache_use_stale error timeout updating;
           fastcgi_hide_header Set-Cookie;
-          add_header Set-Cookie $resp_setcookie always;
+          add_header Set-Cookie $setcookie_session always;
+          add_header Set-Cookie $setcookie_login always;
           add_header X-Cache $upstream_cache_status always;
           # add_header here shadows the server-level X-Frame-Options.
           add_header X-Frame-Options "SAMEORIGIN" always;
