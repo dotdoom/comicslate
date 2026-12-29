@@ -525,9 +525,8 @@ in
       Type = "oneshot";
     };
 
+    enableStrictShellChecks = true;
     script = ''
-      set -eu
-
       ARCHIVES_ROOT="/var/www/.htsecure/archives"
       TIMESTAMP=$(date '+%Y-%m-%d_%H-%M-%S')
 
@@ -557,9 +556,8 @@ in
       Type = "oneshot";
     };
 
+    enableStrictShellChecks = true;
     script = ''
-      set -euo pipefail
-
       echo "Removing old rendered versions..."
       find /var/www/comicslate.org/data/media/u \
         -type f \

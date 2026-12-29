@@ -298,8 +298,8 @@ in
       Type = "oneshot";
       RemainAfterExit = true;
     };
+    enableStrictShellChecks = true;
     script = ''
-      set -e
       pkg=${sitePkg}/share/dokuwiki
       if [ ! -d ${siteRoot} ]; then
         echo "wiki state missing; refusing to link extensions"
