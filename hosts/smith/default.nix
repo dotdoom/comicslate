@@ -554,7 +554,7 @@ in
     };
 
     script = ''
-      set -eu
+      set -euo pipefail
 
       echo "Removing old rendered versions..."
       find /var/www/comicslate.org/data/media/u \
@@ -578,16 +578,16 @@ in
             newest_ts[prefix] = timestamp
             newest_file[prefix] = $0
           }
-        }' | xargs -0 rm -v
+        }' | xargs -0 -r rm -v
 
-        echo "Removing stale cache files..."
-        find /var/www/comicslate.org/data/cache \
-          -type f \
-          -mtime +90 \
-          -print \
-          -delete
+      echo "Removing stale cache files..."
+      find /var/www/comicslate.org/data/cache \
+        -type f \
+        -mtime +90 \
+        -print \
+        -delete
 
-        df -h /var/www
+      df -h /var/www
     '';
   };
 
