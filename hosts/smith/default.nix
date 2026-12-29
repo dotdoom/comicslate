@@ -17,20 +17,15 @@ let
     stateDir = "/var/www/comicslate.org/data";
     siteRoot = "/var/www/comicslate.org";
     stateMount = "var-www.mount";
-    # /var/log is tmpfs on smith; every log lives on the data volume,
-    # where Apache kept them. The fastcgi render cache is data, not
-    # logs, so it gets a sibling tree rather than hiding in log/.
     logDir = "/var/www/.htsecure/log";
     fcgiCacheDir = "/var/www/.htsecure/cache/fcgi";
     # comicsbot renders through http://127.0.0.1/ sending Host: render
     # (a fake hostname dodges Chrome's hardcoded HSTS entry for
-    # comicslate.org); the old Apache had the same alias.
+    # comicslate.org).
     serverAliases = [ "render" ];
     extraPhpOptions = {
       # sendmail command line working with nullmailer
       sendmail_path = "${config.security.wrapperDir}/sendmail -t -i";
-      # The old Apache-embedded PHP ran with opcache enabled; the
-      # extension itself comes from phpPackage above.
       "opcache.enable" = "1";
       "opcache.memory_consumption" = "128";
       "opcache.interned_strings_buffer" = "8";
@@ -240,8 +235,7 @@ in
       # The wiki owns data/media (dokuwiki:nginx, 2770 setgid); render
       # output lands there through the setgid group. A permissive umask
       # keeps those files group-writable so the wiki and future runs
-      # can still overwrite them, like when Apache and comicsbot shared
-      # one user.
+      # can still overwrite them.
       Umask = "0007";
 
       # Restart automatically if it crashes
@@ -350,6 +344,15 @@ in
       "/var/lib/nixos" # auto-generated UID and GID maps
       "/var/lib/systemd" # timers, random seed, clock sync etc
       "/var/lib/containers" # podman: rss bot
+      # Nightly jobs mail their failure output, and a unit's journal tail
+      # is what that mail quotes. Kept here so a reboot (autoUpgrade
+      # reboots often) does not erase the evidence.
+      {
+        directory = "/var/log/journal";
+        user = "root";
+        group = "systemd-journal";
+        mode = "2755";
+      }
     ];
     files = [
       "/etc/machine-id"
@@ -440,10 +443,11 @@ in
     };
   };
 
-  # The Apache-era logs of these two vhosts are wwwrun-owned; the
-  # unprivileged nginx config test (and later the worker) needs to
-  # open them. tmpfiles "f" re-owns them once per activation.
-  services.journald.settings.Journal.Storage = "volatile";
+  # The persistence partition is 1G, so cap the journal well below it.
+  services.journald.settings.Journal = {
+    Storage = "persistent";
+    SystemMaxUse = "200M";
+  };
 
   system.autoUpgrade = {
     # systemctl start nixos-upgrade
